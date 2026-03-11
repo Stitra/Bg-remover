@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Google AI BG Remover (Offline)</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&display=swap');
+        
+        body { 
+            font-family: 'Rajdhani', sans-serif; 
+            background-color: #050505; 
+            background-image: radial-gradient(circle at 50% 0%, #112 0%, #050505 70%);
+        }
+        
+        .neon-text {
+            color: #0ef;
+            text-shadow: 0 0 5px #0ef, 0 0 10px #0ef, 0 0 20px rgba(0, 238, 255, 0.5);
+        }
+        
+        .neon-border {
+            border: 1px solid rgba(0, 238, 255, 0.3);
+            box-shadow: 0 0 15px rgba(0, 238, 255, 0.1), inset 0 0 15px rgba(0, 238, 255, 0.05);
+        }
+        
+        .neon-btn {
+            background: transparent;
+            border: 1px solid #0ef;
+            color: #0ef;
+            text-shadow: 0 0 5px #0ef;
+            box-shadow: 0 0 10px rgba(0, 238, 255, 0.3), inset 0 0 5px rgba(0, 238, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+        
+        .neon-btn:hover:not(:disabled) {
+            background: #0ef;
+            color: #000;
+            text-shadow: none;
+            box-shadow: 0 0 20px #0ef, inset 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+        
+        .neon-btn:disabled {
+            border-color: #333;
+            color: #555;
+            text-shadow: none;
+            box-shadow: none;
+            cursor: not-allowed;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* Transparency Checkered Pattern */
+        .checker-bg {
+            background-image: 
+                linear-gradient(45deg, #1f2937 25%, transparent 25%), 
+                linear-gradient(-45deg, #1f2937 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #1f2937 75%), 
+                linear-gradient(-45deg, transparent 75%, #1f2937 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        ::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="text-white min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="w-full max-w-lg bg-gray-900/80 backdrop-blur-md rounded-2xl neon-border p-6 flex flex-col items-center gap-6 relative overflow-hidden shadow-2xl">
+        
+        <div class="absolute top-0 left-1/2 transform -translate-x-1/2 w-48 h-48 bg-cyan-500 rounded-full blur-[100px] opacity-20 pointer-events-none"></div>
+
+        <div class="text-center z-10">
+            <h1 class="text-3xl md:text-4xl font-bold neon-text tracking-widest uppercase">
+                Google AI BG Remover
+            </h1>
+            <p class="text-cyan-600 font-bold tracking-widest mt-1 text-sm bg-cyan-900/30 inline-block px-3 py-1 rounded-full border border-cyan-800/50">
+                OFFLINE PWA EDITION
+            </p>
+        </div>
+
+        <img id="hidden-image" class="hidden" alt="hidden source">
+
+        <label for="image-upload" id="drop-zone" class="w-full cursor-pointer flex flex-col items-center justify-center border-2 border-dashed border-cyan-700/50 rounded-xl p-8 hover:border-cyan-400 transition-all bg-black/40 group relative z-10">
+            <div class="text-cyan-500 text-5xl mb-3 group-hover:scale-110 transition-transform group-hover:drop-shadow-[0_0_10px_rgba(0,238,255,0.8)]">
+                📤
+            </div>
+            <span class="text-gray-400 group-hover:text-cyan-300 transition-colors text-center text-lg font-bold tracking-wide" id="upload-text">
+                TAP OR DROP IMAGE HERE
+            </span>
+            <input type="file" id="image-upload" accept="image/*" class="hidden">
+        </label>
+
+        <div id="status-text" class="text-sm font-bold tracking-wider text-cyan-500/80 animate-pulse text-center h-4 z-10">
+            INITIALIZING NEURAL NET...
+        </div>
+
+        <button id="process-btn" class="w-full py-4 rounded-lg text-xl font-bold tracking-widest uppercase neon-btn z-10" disabled>
+            Remove Background 🪄
+        </button>
+
+        <div id="canvas-container" class="w-full hidden flex-col items-center gap-4 mt-2 z-10">
+            
+            <div class="relative w-full rounded-xl overflow-hidden neon-border checker-bg bg-gray-800">
+                <canvas id="result-canvas" class="w-full relative z-10 object-contain max-h-[450px]"></canvas>
+            </div>
+
+            <button id="download-btn" class="w-full py-4 rounded-lg text-xl font-bold tracking-widest uppercase bg-cyan-600 hover:bg-cyan-500 text-white shadow-[0_0_15px_rgba(6,182,212,0.6)] hover:shadow-[0_0_25px_rgba(6,182,212,0.9)] transition-all">
+                💾 Download HD PNG
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements setup
+        const fileInput = document.getElementById('image-upload');
+        const hiddenImage = document.getElementById('hidden-image');
+        const processBtn = document.getElementById('process-btn');
+        const downloadBtn = document.getElementById('download-btn');
+        const canvasElement = document.getElementById('result-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const statusText = document.getElementById('status-text');
+        const uploadText = document.getElementById('upload-text');
+        const canvasContainer = document.getElementById('canvas-container');
+
+        let isModelReady = false;
+
+        // 1. Initialize MediaPipe Selfie Segmentation Core Logic
+        const selfieSegmentation = new SelfieSegmentation({
+            locateFile: (file) => {
+                return `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`;
+            }
+        });
+
+        selfieSegmentation.setOptions({
+            modelSelection: 1, // 1 is for general use / landscape mode (faster, standard)
+        });
+
+        // Register the onResults callback
+        selfieSegmentation.onResults(onResults);
+
+        // Pre-load the AI model to prevent delay on first run
+        selfieSegmentation.initialize().then(() => {
+            isModelReady = true;
+            statusText.innerText = "SYSTEM READY // WAITING FOR INPUT";
+            statusText.classList.remove('animate-pulse');
+        });
+
+        // 2. Handle File Loading
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            // Update UI
+            uploadText.innerText = file.name.toUpperCase();
+            statusText.innerText = "LOADING ASSET...";
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                hiddenImage.src = event.target.result;
+                hiddenImage.onload = () => {
+                    // Hide previous results if any
+                    canvasContainer.classList.add('hidden');
+                    
+                    // Match canvas coordinate size to the original image for HD preservation
+                    canvasElement.width = hiddenImage.naturalWidth;
+                    canvasElement.height = hiddenImage.naturalHeight;
+
+                    if (isModelReady) {
+                        statusText.innerText = "ASSET LOADED // READY TO EXTRACT";
+                        processBtn.disabled = false;
+                    } else {
+                        statusText.innerText = "ASSET LOADED // AWAITING NEURAL NET INITIALIZATION...";
+                    }
+                };
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // 3. Execution Flow Trigger
+        processBtn.addEventListener('click', async () => {
+            if (!isModelReady || !hiddenImage.src) return;
+
+            // Lock UI during inference
+            processBtn.disabled = true;
+            statusText.innerText = "PROCESSING SEGMENTATION MASK... ⏳";
+            statusText.classList.add('animate-pulse');
+
+            try {
+                // Pass the hidden HTML <img> element to the model
+                await selfieSegmentation.send({ image: hiddenImage });
+            } catch (error) {
+                console.error("AI Processing Error: ", error);
+                statusText.innerText = "ERROR // CHECK CONSOLE";
+                processBtn.disabled = false;
+            }
+        });
+
+        // 4. The Magic (Canvas Processing Callback)
+        function onResults(results) {
+            // Update UI State
+            statusText.innerText = "EXTRACTION COMPLETE ✨";
+            statusText.classList.remove('animate-pulse');
+            processBtn.disabled = false;
+            canvasContainer.classList.remove('hidden');
+
+            // Prep Canvas
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            // Step A: Draw the original unmodified image directly to the canvas
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            // Step B: Apply 'destination-in' compositing
+            // This mode keeps the existing canvas content (the original image) ONLY where 
+            // the new shape (the mask) overlaps and is opaque.
+            canvasCtx.globalCompositeOperation = 'destination-in';
+
+            // Step C: Draw the segmentation mask
+            canvasCtx.drawImage(results.segmentationMask, 0, 0, canvasElement.width, canvasElement.height);
+
+            // Cleanup
+            canvasCtx.restore();
+        }
+
+        // 5. Download Functionality
+        downloadBtn.addEventListener('click', () => {
+            const link = document.createElement('a');
+            link.download = 'cyber_bg_removed.png';
+            // Export the canvas content perfectly preserving the alpha transparency
+            link.href = canvasElement.toDataURL('image/png', 1.0);
+            link.click();
+        });
+    </script>
+</body>
+</html>
